@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+"""Buzz unread counter for the system tray (host side).
+
+Runs buzz-tray-count inside the `buzz` distrobox and shows a Slack-style
+AppIndicator with no number: neutral (nothing new), blue (new top-level messages in
+an unmuted channel), red (an @mention, an unread DM, or a starred channel). Read-only: it never
+sends anything to Buzz.
+
+Env: BUZZ_TRAY_CONTAINER (default buzz), BUZZ_TRAY_INTERVAL seconds (default 60),
+     BUZZ_TRAY_IGNORE comma-separated channel names to leave out of the count.
+"""
+import json
+import os
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("AyatanaAppIndicator3", "0.1")
+from gi.repository import AyatanaAppIndicator3 as AI  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
+
+# Launched from the Buzz plugin, PATH lacks ~/.local/bin (where the buzz CLI and distrobox live).
+_local_bin = os.path.expanduser("~/.local/bin")
+if _local_bin not in os.environ.get("PATH", "").split(":"):
+    os.environ["PATH"] = _local_bin + ":" + os.environ.get("PATH", "")
+
+CONTAINER = os.environ.get("BUZZ_TRAY_CONTAINER", "buzz")
+INTERVAL = int(os.environ.get("BUZZ_TRAY_INTERVAL", "60"))
+IGNORE = {n.strip() for n in os.environ.get("BUZZ_TRAY_IGNORE", "").split(",") if n.strip()}
+ENTER = [os.path.expanduser("~/.local/bin/distrobox-enter"), "-n", CONTAINER, "--"]
+COUNTER = os.path.expanduser("~/.local/bin/buzz-tray-count")
+ICON_DIR = os.path.expanduser("~/.local/share/buzz-tray/icons")
+ICON = {"neutral": "buzz-tray-neutral", "blue": "buzz-tray-blue", "red": "buzz-tray-red"}
+
+
+class Tray:
+    def __init__(self):
+        self.ind = AI.Indicator.new_with_path(
+            "buzz-tray", ICON["neutral"], AI.IndicatorCategory.COMMUNICATIONS, ICON_DIR)
+        self.ind.set_status(AI.IndicatorStatus.ACTIVE)
+        self.ind.set_title("Buzz")
+        self.busy = False
+        self.render(None, "Checking Buzz…")
+        self.refresh()
+        GLib.timeout_add_seconds(INTERVAL, self.refresh)
+
+    def refresh(self, *_):
+        if not self.busy:
+            self.busy = True
+            threading.Thread(target=self.poll, daemon=True).start()
+        return True
+
+    def poll(self):
+        try:
+            out = subprocess.run(ENTER + ["python3", COUNTER], capture_output=True, text=True, timeout=180)
+            if out.returncode != 0:
+                raise RuntimeError((out.stderr.strip().splitlines() or ["counter failed"])[-1][:70])
+            rows = [c for c in json.loads(out.stdout) if c["name"] not in IGNORE]
+            GLib.idle_add(self.render, rows, None)
+        except Exception as exc:  # show the failure instead of a stale count
+            GLib.idle_add(self.render, None, f"Error: {exc}")
+        finally:
+            self.busy = False
+
+    def render(self, rows, error):
+        menu = Gtk.Menu()
+
+        def item(label, cb=None):
+            mi = Gtk.MenuItem(label=label)
+            if cb:
+                mi.connect("activate", cb)
+            else:
+                mi.set_sensitive(False)
+            menu.append(mi)
+
+        item("Open Buzz", self.open_buzz)
+        menu.append(Gtk.SeparatorMenuItem())
+        self.ind.set_label("", "")
+        if error:
+            self.ind.set_icon_full(ICON["neutral"], "Buzz: check failed")
+            item(error[:80])
+        else:
+            # Slack-style, no number. Red: an @mention (anywhere, muted channels included),
+            # an unread DM, or unread in a starred channel. Blue: new top-level messages in an
+            # unmuted channel. Channels with no synced read marker never light the icon.
+            def is_red(c):
+                return c["mentions"] or (c["marker"] and c["unread"] and (c["dm"] or c["starred"]))
+
+            red = [c for c in rows if is_red(c)]
+            blue = [c for c in rows if not is_red(c) and c["marker"] and c["unread"] and not c["muted"]]
+            unmarked = [c for c in rows if not c["marker"] and c["unread"] and not is_red(c)]
+            state = "red" if red else "blue" if blue else "neutral"
+            self.ind.set_icon_full(ICON[state], {"red": "Buzz: mention or DM", "blue": "Buzz: new messages",
+                                                 "neutral": "Buzz: nothing new"}[state])
+            if not red and not blue:
+                item("Nothing new")
+
+            def label(c):
+                name = "DM" if c["dm"] else f"#{c['name']}"
+                why = [w for w, on in (("@you", c["mentions"]), ("starred", c["starred"])) if on]
+                n = f"{c['unread']}{'+' if c['capped'] else ''}"
+                return f"  {name}  {n} new" + (f"  ({', '.join(why)})" if why else "")
+
+            if red:
+                item("Mentions, DMs and starred:")
+                for c in red:
+                    item(label(c))
+            if blue:
+                item("New messages:")
+                for c in sorted(blue, key=lambda c: -c["unread"])[:15]:
+                    item(label(c))
+            if unmarked:
+                menu.append(Gtk.SeparatorMenuItem())
+                item("No read marker synced (ignored):")
+                for c in unmarked:
+                    item(label(c))
+        menu.append(Gtk.SeparatorMenuItem())
+        item("Refresh now", self.refresh)
+        item("Quit", lambda *_: Gtk.main_quit())
+        menu.show_all()
+        self.ind.set_menu(menu)
+        return False
+
+    def open_buzz(self, *_):
+        subprocess.Popen(ENTER + ["Buzz"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def single_instance():
+    """Exit if another buzz-tray already holds the lock."""
+    import fcntl
+    path = os.path.expanduser("~/.cache/buzz-tray.lock")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fh = open(path, "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit("buzz-tray already running")
+    return fh
+
+
+def watch_parent():
+    """With BUZZ_TRAY_PARENT_PID set (the Buzz plugin launcher), quit when that process exits."""
+    pid = int(os.environ.get("BUZZ_TRAY_PARENT_PID") or 0)
+    if not pid:
+        return
+
+    def alive():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            Gtk.main_quit()
+            return False
+        except PermissionError:
+            pass
+        return True
+
+    GLib.timeout_add_seconds(5, alive)
+
+
+if __name__ == "__main__":
+    _lock = single_instance()
+    Tray()
+    watch_parent()
+    Gtk.main()

@@ -1,0 +1,9 @@
+{
+  "id": "raizal.buzz-tray",
+  "name": "System tray",
+  "apiVersion": 1,
+  "description": "Runs the Buzz unread indicator in the Linux system tray while Buzz is open.",
+  "host": {
+    "processes": [{ "id": "tray", "program": "buzz-tray-plugin" }]
+  }
+}

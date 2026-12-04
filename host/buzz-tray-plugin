@@ -1,0 +1,4 @@
+#!/bin/sh
+# Started by the Buzz "System tray" plugin inside the buzz distrobox.
+# Runs buzz-tray on the host; the tray quits when this launcher exits.
+exec /usr/bin/host-spawn --no-pty env BUZZ_TRAY_PARENT_PID=$$ "$HOME/.local/bin/buzz-tray"
