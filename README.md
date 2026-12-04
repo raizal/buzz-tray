@@ -10,16 +10,16 @@ A [Buzz](https://github.com/block/buzz-app) plugin that puts a Buzz unread indic
 
 | Icon | Meaning |
 |---|---|
-| Plain bee | Nothing new |
-| Blue dot | New top-level messages in a channel you haven't muted |
-| Red dot | An @mention, an unread DM, or unread messages in a starred channel |
+| Plain bee | Nothing new in your team channels |
+| Blue dot | New messages or thread activity in a team channel you haven't muted |
+| Red dot | An unread mention of you in a team channel (muted channels included) |
 
-The tray shows no number. Its menu lists the channels with unread messages, and has **Open Buzz**, **Refresh now** and **Quit**. It only reads from Buzz and never marks messages as read.
+Only **team channels you've joined** count (stream and forum channels). Solo chats, DMs, huddles, system and archived channels are ignored. The tray updates in real time: the plugin reads Buzz's own live unread state, the same data as the sidebar and Activity, so a dot clears as soon as you read the channel. The menu lists the channels, and clicking one opens it in Buzz.
 
 ## Requirements
 
 - Linux with an AppIndicator-capable tray (GNOME needs the AppIndicator extension)
-- Buzz Desktop running inside a [distrobox](https://distrobox.it/) container (default name `buzz`), with the `buzz` CLI paired to the desktop app
+- Buzz Desktop running inside a [distrobox](https://distrobox.it/) container (default name `buzz`)
 - On the host: `python3-gi` and `gir1.2-ayatanaappindicator3-0.1`
 
 ## Install
@@ -34,17 +34,11 @@ Run `install.sh` on the host. It copies the scripts to `~/.local/bin` and the ic
 
 ## How it works
 
-- `plugin.js` starts the `buzz-tray-plugin` process when the plugin activates and kills it on teardown. If the tray crashes, the plugin restarts it after 30 seconds. If you choose **Quit** from the tray menu, it stays off until Buzz restarts.
+- `plugin.js` runs inside Buzz. It subscribes to Buzz's unread service (`ctx.relay` → `session.unread`) for every joined team channel and, on each change, writes one JSON line with the tray state to the tray process's stdin. When you click a channel in the tray menu, the tray writes `{"open": "<channel id>"}` to stdout and the plugin opens that conversation.
 - `buzz-tray-plugin` runs inside the container and uses `host-spawn` to start `buzz-tray` on the host, where the tray lives.
-- `buzz-tray` runs `buzz-tray-count` inside the container every 30 seconds and updates the icon and menu. It quits within about 5 seconds after its launcher exits, and only one copy runs at a time.
-- `buzz-tray-count` counts unread messages from your synced read markers the way Buzz Desktop does: top-level messages per channel, plus mentions, DMs, stars and mutes.
+- `buzz-tray` only draws what it receives. It quits when its stdin closes or its launcher exits, and only one copy runs at a time. It saves the last state it received to `~/.cache/buzz-tray.state.json` for debugging.
+- If the tray crashes, the plugin restarts it after 30 seconds. If you choose **Quit** from the tray menu, it stays off until Buzz restarts.
 
 ## Settings
 
-Set these environment variables for `buzz-tray`:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `BUZZ_TRAY_CONTAINER` | `buzz` | The distrobox that runs Buzz |
-| `BUZZ_TRAY_INTERVAL` | `30` | Seconds between checks |
-| `BUZZ_TRAY_IGNORE` | | Comma-separated channel names to leave out |
+`BUZZ_TRAY_CONTAINER` (default `buzz`) names the distrobox that runs Buzz, used by **Open Buzz**.
