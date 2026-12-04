@@ -27,7 +27,7 @@ if _local_bin not in os.environ.get("PATH", "").split(":"):
     os.environ["PATH"] = _local_bin + ":" + os.environ.get("PATH", "")
 
 CONTAINER = os.environ.get("BUZZ_TRAY_CONTAINER", "buzz")
-INTERVAL = int(os.environ.get("BUZZ_TRAY_INTERVAL", "60"))
+INTERVAL = int(os.environ.get("BUZZ_TRAY_INTERVAL", "30"))
 IGNORE = {n.strip() for n in os.environ.get("BUZZ_TRAY_IGNORE", "").split(",") if n.strip()}
 ENTER = [os.path.expanduser("~/.local/bin/distrobox-enter"), "-n", CONTAINER, "--"]
 COUNTER = os.path.expanduser("~/.local/bin/buzz-tray-count")

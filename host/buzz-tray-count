@@ -53,7 +53,10 @@ def main():
         msgs = [m for m in raw if m["created_at"] > since and m["pubkey"] != me]
         is_dm = c["channel_id"] in dms
         top = msgs if is_dm else [m for m in msgs if not any(t[0] == "e" for t in m["tags"])]
-        mentions = [m for m in msgs if any(t[0] == "p" and t[1:2] == [me] for t in m["tags"])]
+        # Without a synced read marker every message ever looks unread, so old mentions would
+        # keep the icon red forever. Such channels never light the icon (see header).
+        has_marker = c.get("last_read_at") is not None
+        mentions = [m for m in msgs if has_marker and any(t[0] == "p" and t[1:2] == [me] for t in m["tags"])]
         rows.append({
             "name": c["name"],
             "unread": len(top),

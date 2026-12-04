@@ -36,7 +36,7 @@ Run `install.sh` on the host. It copies the scripts to `~/.local/bin` and the ic
 
 - `plugin.js` starts the `buzz-tray-plugin` process when the plugin activates and kills it on teardown. If the tray crashes, the plugin restarts it after 30 seconds. If you choose **Quit** from the tray menu, it stays off until Buzz restarts.
 - `buzz-tray-plugin` runs inside the container and uses `host-spawn` to start `buzz-tray` on the host, where the tray lives.
-- `buzz-tray` runs `buzz-tray-count` inside the container every 60 seconds and updates the icon and menu. It quits within about 5 seconds after its launcher exits, and only one copy runs at a time.
+- `buzz-tray` runs `buzz-tray-count` inside the container every 30 seconds and updates the icon and menu. It quits within about 5 seconds after its launcher exits, and only one copy runs at a time.
 - `buzz-tray-count` counts unread messages from your synced read markers the way Buzz Desktop does: top-level messages per channel, plus mentions, DMs, stars and mutes.
 
 ## Settings
@@ -46,5 +46,5 @@ Set these environment variables for `buzz-tray`:
 | Variable | Default | Meaning |
 |---|---|---|
 | `BUZZ_TRAY_CONTAINER` | `buzz` | The distrobox that runs Buzz |
-| `BUZZ_TRAY_INTERVAL` | `60` | Seconds between checks |
+| `BUZZ_TRAY_INTERVAL` | `30` | Seconds between checks |
 | `BUZZ_TRAY_IGNORE` | | Comma-separated channel names to leave out |
